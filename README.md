@@ -6,6 +6,8 @@ Veriff product at the moment a real business would need it. The screen is split:
 the Acme Bank app on the left (what the prospect sees), a live developer console on
 the right (every API call and webhook, as it happens).
 
+![Acme Bank demo: Jane's journey, integration methods and the live developer console](docs/screenshot.png)
+
 ## Run it
 
 ```bash
