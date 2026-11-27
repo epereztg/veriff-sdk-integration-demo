@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Implementation notes · Acme Bank × Veriff demo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="notes">
+<header class="topbar">
+  <div class="brand">
+    <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 8v2h18V8z"/><path d="M5 11h2.5v6H5zM10.75 11h2.5v6h-2.5zM16.5 11H19v6h-2.5zM3 18.5h18V21H3z"/></svg>
+    <span class="brand-name">Implementation notes</span>
+    <span class="brand-sep" aria-hidden="true"></span>
+    <span class="brand-sub">Veriff integration demo</span>
+  </div>
+  <a class="btn btn-quiet btn-sm notes-back" href="/">Back to the demo</a>
+</header>
+
+<div class="notes-layout">
+  <nav class="notes-toc" aria-label="Contents">
+    <p class="eyebrow">Contents</p>
+    <ol>
+      <li><a href="#running">Running the demo</a></li>
+      <li><a href="#modes">Mock, test and live</a></li>
+      <li><a href="#methods">Integration methods</a></li>
+      <li><a href="#callback">Callback and returning to the demo</a></li>
+      <li><a href="#webhooks">Webhooks and decision polling</a></li>
+      <li><a href="#language">Flow language</a></li>
+      <li><a href="#decision">What Veriff returned</a></li>
+      <li><a href="#explorer">Session explorer</a></li>
+      <li><a href="#curl">Copy as cURL</a></li>
+      <li><a href="#signatures">Webhook signature checker</a></li>
+      <li><a href="#mobile">Mobile SDKs</a></li>
+      <li><a href="#errors">Error scenarios</a></li>
+      <li><a href="#products">Steps 2–8: what they need</a></li>
+      <li><a href="#api">Other API endpoints</a></li>
+      <li><a href="#roadmap">Roadmap</a></li>
+    </ol>
+  </nav>
+
+  <main class="notes-body">
+    <h1>Implementation notes</h1>
+    <p class="lede">How each part of the demo works, its limits, and the points worth explaining when presenting it.</p>
+
+    <section id="running">
+      <h2>Running the demo</h2>
+      <ul>
+        <li><code>npm start</code> in the project folder. Nothing to install.</li>
+        <li><b>Restart or reload:</b> if <code>server.js</code>, <code>products.js</code> or <code>.env</code> change, restart (<code>Ctrl+C</code>, then <code>npm start</code>). If only something in <code>public/</code> changes, <code>Cmd+Shift+R</code> is enough.</li>
+        <li><b>Keys</b> live in <code>.env</code> (a copy of <code>.env.example</code>). Never in a chat, never in git (<code>.gitignore</code> already excludes it).</li>
+        <li><b>API host:</b> <code>https://api-saas.veriff.com</code>. The legacy <code>stationapi.veriff.com</code> is retired on 9 December 2026.</li>
+        <li><b>Tunnel for webhooks</b> (optional): run a tunnel such as <code>ngrok http 3000</code> in another terminal and open the demo from its HTTPS URL, not localhost. <code>PUBLIC_URL</code> in <code>.env</code> and the webhook URLs on the Veriff integration must use that same address.</li>
+      </ul>
+    </section>
+
+    <section id="modes">
+      <h2>Mock, test and live</h2>
+      <ul>
+        <li><b>Mock</b> (no <code>VERIFF_API_KEY</code>): everything is simulated by the demo itself. Orange "Mock mode" badge.</li>
+        <li><b>Test integration</b> (green badge): the integration is real (API, flow, webhooks, signatures, session in Station), but <b>Veriff doesn't decide</b>. Set the decision by hand in the Customer Portal once the session is <i>Submitted</i>. Doesn't count towards paid usage.</li>
+        <li><b>Test content is fictional:</b> photos are illustrations ("Real photos are hidden for the test sessions") and the date of birth comes back as 1970-01-01. The flow still requires a real document.</li>
+        <li><b>Live integration:</b> Veriff really decides, a webhook must be configured, and every session is billed. On the Essential plan, decisions can only be tested on live.</li>
+      </ul>
+    </section>
+
+    <section id="methods">
+      <h2>Integration methods (step 1)</h2>
+      <ul>
+        <li><b>Backend API:</b> your server calls <code>POST /v1/sessions</code> with the API key and the browser opens <code>verification.url</code>. The usual production pattern, because the key never leaves the server.</li>
+        <li><b>JS SDK · Redirect:</b> the JavaScript SDK renders a form and creates the session from the browser (with the integration's API key, by Veriff's design). Then <code>window.location.href = url</code>.</li>
+        <li><b>JS SDK · InContext:</b> same form, but the flow opens in a modal via <code>createVeriffFrame</code>. Jane never leaves the page, and <code>onEvent</code> reports STARTED, SUBMITTED, FINISHED, CANCELED.</li>
+        <li><b>JS SDK · Embedded:</b> InContext with <code>embedded: true</code> and <code>embeddedOptions.rootElementID</code>. Container at least 600×680 (800×800 optimal). <b>Desktop web only:</b> on mobile it's ignored and the flow opens full screen; native apps use the native SDKs.</li>
+        <li><b>The JS SDK and the InContext SDK aren't alternatives:</b> the JS SDK creates the session; the InContext SDK shows the flow inside your page. InContext also works with a session created on the backend.</li>
+        <li><b>QR and SMS:</b> Veriff's own flow offers continuing on a phone via QR code or SMS link. Nothing to build.</li>
+        <li><b>Veriff SDKs:</b> 7 in total. Native: Android, iOS, React Native, Flutter, Cordova. Web: JavaScript SDK and InContext SDK. Plus redirecting without an SDK.</li>
+      </ul>
+    </section>
+
+    <section id="callback">
+      <h2>Callback and returning to the demo</h2>
+      <ul>
+        <li>Veriff only accepts <b>HTTPS</b> callbacks ("Only HTTPS return URLs are allowed").</li>
+        <li>On localhost the demo sends no callback, so Veriff uses the one set on the integration. With Redirect you'll land there and have to go back to <code>localhost:3000</code> yourself.</li>
+        <li>With an HTTPS URL (ngrok or deployed), the callback is <code>/return.html</code>: opened as a popup, it tells the demo and closes itself; after a redirect, it goes back to the demo, which picks the session up.</li>
+      </ul>
+    </section>
+
+    <section id="webhooks">
+      <h2>Webhooks and decision polling</h2>
+      <ul>
+        <li>Event webhooks (started, submitted) and decision webhooks all go to <code>/webhooks/veriff</code>.</li>
+        <li><b>Signature:</b> <code>X-HMAC-SIGNATURE</code> = HMAC-SHA256 of the raw body with the shared secret, hex-encoded. GET requests sign the ID (session, attempt or media); POST requests sign the body.</li>
+        <li><b>Without webhooks</b> (localhost), the page polls <code>GET /v1/sessions/{id}/decision</code> every 4 s for 20 minutes. That's the fallback Veriff documents.</li>
+        <li><b>PATCH /v1/sessions/{id}</b> doesn't help when a webhook is missing: it only moves the session to <i>submitted</i>, and fails if it's already submitted. It's for headless flows, after uploading media via the API.</li>
+        <li>In SDK sessions, the <i>resubmission_requested</i> decision webhook arrives about 5 minutes later.</li>
+      </ul>
+    </section>
+
+    <section id="language">
+      <h2>Flow language</h2>
+      <ul>
+        <li>Forced by adding <code>?lang=es</code> (or another code) to the session URL. Works with all four methods.</li>
+        <li>The full list of languages is in Veriff's SDK guide. If one in the dropdown doesn't work, remove it.</li>
+      </ul>
+    </section>
+
+    <section id="decision">
+      <h2>What Veriff returned</h2>
+      <ul>
+        <li>Appears when the decision arrives: status, code, reason, person, document and session, plus the raw JSON.</li>
+        <li>Shows only the fields Veriff sends; the corner says whether it came from the webhook or from polling.</li>
+      </ul>
+    </section>
+
+    <section id="explorer">
+      <h2>Session explorer</h2>
+      <ul>
+        <li><b>Device data</b> (<code>POST /collected-data</code>): sent automatically when the session is created, because it's only accepted while the session is <i>created</i> or <i>started</i>. Normally it comes from a fingerprinting provider; the demo sends what the browser knows, with its own fingerprint ("AcmeDemoFingerprint").</li>
+        <li><b>Photos:</b> <code>GET /attempts</code> (only to get the IDs) → <code>GET /attempts/{id}/media</code> → <code>GET /media/{id}</code>. Images go through the server, which signs each download, so the key never reaches the browser. Available once the session is submitted.</li>
+        <li><b>Person data</b> (<code>GET /person</code>): person details after submission. PEP and sanctions matches only appear with AML enabled.</li>
+        <li><b>Delete session</b> was left out: it isn't enabled by default (ask a Solutions Engineer) and is limited to 10 sessions a day and 5 an hour.</li>
+      </ul>
+    </section>
+
+    <section id="curl">
+      <h2>Copy as cURL</h2>
+      <ul>
+        <li>Every request in the console can be copied as a command. Received webhooks can be copied as a signed replay against the demo.</li>
+        <li>Keys appear as variables. Before pasting, in that terminal: <code>set -a; source .env; set +a</code> (from the project folder). It doesn't print the keys, which helps when screen-sharing.</li>
+        <li>If a variable is missing, the command stops with a message and doesn't call Veriff.</li>
+      </ul>
+    </section>
+
+    <section id="signatures">
+      <h2>Webhook signature checker</h2>
+      <ul>
+        <li><b>This demo's secret:</b> checked on the server with the secret in <code>.env</code>; the secret never reaches the browser. It doesn't show the expected signature: if it did, anyone with access could forge webhooks the demo would accept.</li>
+        <li><b>A secret I paste:</b> computed by the browser itself with Web Crypto; nothing is sent to any server. For customers who want to test with their own secret.</li>
+        <li>Catches the usual mistakes: re-formatted body, trailing newline, signature with spaces or capitals, wrong length. If none apply: another integration's secret, or a modified body.</li>
+        <li>Each integration has its own secret: <code>VERIFF_SHARED_SECRET_&lt;PRODUCT&gt;</code> in <code>.env</code>. To demo it: load a webhook with "Check signature", change "approved" to "declined" and check again.</li>
+      </ul>
+    </section>
+
+    <section id="mobile">
+      <h2>Mobile SDKs</h2>
+      <ul>
+        <li>Every native SDK takes the <code>verification.url</code> your backend creates. The API key never ships inside the app.</li>
+        <li>The SDK result (done, canceled, error) <b>is not the decision</b>: that arrives by webhook. The most common misunderstanding.</li>
+        <li>iOS: without the camera, microphone and photo library permissions in Info.plist, iOS closes the app. Android: session URLs expire after 7 days; on error, Veriff has already shown the UI.</li>
+        <li>The snippets follow Veriff's SDK guides and haven't been compiled here; check package versions and the Android imports against the current docs.</li>
+      </ul>
+    </section>
+
+    <section id="errors">
+      <h2>Error scenarios</h2>
+      <ul>
+        <li>Wrong API key, HTTP callback, bad signature on GET, unknown session and fake webhook, each with "What your integration should do".</li>
+        <li>In live mode the first four call your test integration. "Bad signature" first creates a real (test, unbilled) session. The fake webhook is rejected by your own server.</li>
+        <li>Expired sessions aren't included: they can't be triggered on demand.</li>
+      </ul>
+    </section>
+
+    <section id="products">
+      <h2>Steps 2–8: what they need</h2>
+      <ul>
+        <li>None works on a standard test integration: each needs a separate integration or configuration by a Solutions Engineer. Each step's card explains what.</li>
+        <li>Database Verification can be data-only (Light KYC); the SSN goes in <code>verification.document.number</code>; per-field results in <code>validationResults</code>.</li>
+        <li>AML uses its own webhook (watchlist-screening), not the decision webhook.</li>
+        <li>Biometric Authentication needs two integrations (selfie enrollment and authentication) and a previously approved session with the same <code>vendorData</code>.</li>
+        <li>Age Validation and KYB have no public developer docs; their links go to the product pages.</li>
+        <li>To enable them, request a test integration with these products from Veriff. Database Verification and Age Estimation are the simplest to show next.</li>
+      </ul>
+    </section>
+
+    <section id="api">
+      <h2>Other API endpoints</h2>
+      <ul>
+        <li>Used: create session, decision, attempts, attempt media, media, person, collected-data.</li>
+        <li>Left out for now: PATCH session, delete session, session media (not split by attempt), watchlist screening (needs AML), validate registry (Database Verification), fraud reporting and feedback (reporting APIs, likely separate access).</li>
+      </ul>
+    </section>
+
+    <section id="roadmap">
+      <h2>Roadmap</h2>
+      <ul>
+        <li><b>Session history:</b> a JSON file in <code>data/sessions.json</code> (outside git) with only ID, vendorData, product, method, time and status. Nothing sensitive: everything else can be fetched from Veriff again.</li>
+        <li><b>Per-session metrics:</b> time to start, time in the flow and time to decision, plus attempts. On test, "time to decision" measures how long you take in the Portal, not Veriff. Most useful once deployed, with history.</li>
+        <li><b>Cloud Run deploy:</b> <code>gcloud run deploy --source .</code> with <code>--min-instances 1 --max-instances 1</code> (the console lives in memory). First: a password, a <code>.gcloudignore</code> so <code>.env</code> isn't uploaded, and keys in Secret Manager. History would move to Firestore.</li>
+        <li><b>Why not Vercel or Netlify:</b> they run short-lived functions with no shared memory or long connections, and the live console depends on both.</li>
+      </ul>
+    </section>
+  </main>
+</div>
+</body>
+</html>

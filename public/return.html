@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verification finished</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="mock-flow">
+  <main>
+    <h1>Verification finished</h1>
+    <p id="msg">Taking you back to Acme Bank…</p>
+  </main>
+<script>
+  // Veriff sends the user here (the callback URL) when the flow ends.
+  // Opened as a popup (Backend API method): tell the demo and close this window.
+  // Full-page redirect (JS SDK · Redirect): go back to the demo, which picks the session up.
+  if (window.opener && !window.opener.closed) {
+    window.opener.postMessage({ type: 'veriff-flow-finished' }, location.origin);
+    document.getElementById('msg').textContent = 'You can close this window.';
+    setTimeout(() => window.close(), 800);
+  } else {
+    location.replace('/?return=1');
+  }
+</script>
+</body>
+</html>

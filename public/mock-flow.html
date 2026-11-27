@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mock verification flow</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body class="mock-flow">
+  <main>
+    <p class="mock-banner">Mock flow. In live mode this window is the Veriff-hosted verification.</p>
+    <h1>Verify your identity</h1>
+    <p>Here Jane would photograph her ID and take a selfie. Choose the outcome to script the demo:</p>
+    <div class="outcomes">
+      <button type="button" class="btn btn-primary" data-outcome="approved">Approve</button>
+      <button type="button" class="btn btn-quiet" data-outcome="resubmission_requested">Resubmission: blurry photo</button>
+      <button type="button" class="btn btn-quiet" data-outcome="declined">Decline: tampered document</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </main>
+<script>
+  const params = new URLSearchParams(location.search);
+  document.querySelectorAll('[data-outcome]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      document.querySelectorAll('[data-outcome]').forEach((b) => { b.disabled = true; });
+      await fetch('/api/mock/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: params.get('session'), outcome: btn.dataset.outcome }),
+      });
+      document.getElementById('status').textContent = 'Submitted. Watch the developer console; this window closes in a moment.';
+      setTimeout(() => window.close(), 3500);
+    });
+  });
+</script>
+</body>
+</html>
